@@ -4,6 +4,10 @@ TommeCAD is a Windows-first Model Context Protocol (MCP) server for machine desi
 
 See the [232-tool catalog](TOOL-CATALOG.md), [comparison with other FreeCAD MCP servers](FREECAD-MCP-COMPARISON.md), and [machine-design coverage and gaps](MACHINE-DESIGN.md).
 
+## Repository scope
+
+This repository distributes the standalone MCP server, its FreeCAD bridge, the OpenCode setup, and their tests and documentation. STEP import, export, inspection, and component-library operations are part of the CAD interface. The TommeCAD2 automatic STEP recognition and parametric reconstruction pipeline is a separate project. Its source code, datasets, original CAD files, and reconstruction outputs are outside this distribution. The tests generate synthetic CAD fixtures locally.
+
 ## Setup
 
 On Windows with Python 3.12 and FreeCAD 1.1.4, extract the release ZIP. Run these commands in order from Command Prompt in the extracted package directory.
