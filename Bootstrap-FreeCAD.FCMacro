@@ -1,0 +1,62 @@
+import json
+import os
+import sys
+import traceback
+from pathlib import Path
+
+root = Path(__file__).resolve().parent
+ready_file = os.environ.get("TOMME_READY_FILE")
+port = int(os.environ.get("TOMME_FREECAD_PORT", "9987"))
+os.environ["FREECAD_MCP_ALLOW_RAW_PYTHON"] = "0"
+
+def write_ready(payload):
+    if not ready_file:
+        return
+    target = Path(ready_file)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
+
+try:
+    sys.path.insert(0, str(root / "addon"))
+    from tomme_freecad_bridge.addon_paths import _activate
+    optional_addons = _activate(root)
+    sheetmetal = os.environ.get("TOMME_SHEETMETAL_PATH")
+    if not sheetmetal:
+        config = root / "config" / "sheetmetal.json"
+        if config.exists():
+            try:
+                sheetmetal = json.loads(config.read_text(encoding="utf-8-sig")).get("path")
+            except Exception:
+                sheetmetal = None
+    if not sheetmetal:
+        roaming = Path(os.environ.get("APPDATA", "")) / "FreeCAD" / "Mod"
+        sheetmetal = next((str(p) for p in (roaming / "SheetMetal", roaming / "sheetmetal") if p.is_dir()), None)
+    if sheetmetal and Path(sheetmetal).is_dir():
+        sys.path.insert(0, sheetmetal)
+        os.environ["TOMME_SHEETMETAL_PATH"] = str(Path(sheetmetal).resolve())
+
+    from freecad_ai_bridge.security import ALLOWED_MODULES
+    ALLOWED_MODULES.append("tomme_freecad_bridge.sheetmetal_ops")
+    ALLOWED_MODULES.extend(["tomme_freecad_bridge.fasteners_ops",
+                            "tomme_freecad_bridge.harness_ops",
+                            "tomme_freecad_bridge.quality_ops",
+                            "tomme_freecad_bridge.library_ops",
+                            "tomme_freecad_bridge.motion_ops",
+                            "tomme_freecad_bridge.transmission_ops",
+                            "tomme_freecad_bridge.fastener_assembly_ops",
+                            "tomme_freecad_bridge.engineering_ops"])
+    import FreeCAD
+    if not FreeCAD.GuiUp:
+        raise RuntimeError("TommeCAD bridge requires its dedicated FreeCAD GUI process")
+    from freecad_ai_bridge.rpc_server import start_server
+    start_server(host="127.0.0.1", port=port)
+    version = ".".join(str(part) for part in FreeCAD.Version()[:3])
+    write_ready({"pid": os.getpid(), "port": port, "version": version, "sourcefile": str(root / "addon" / "freecad_ai_bridge" / "rpc_server.py"), "status": "ready"})
+    FreeCAD.Console.PrintMessage(f"TommeCAD isolated RPC listening on 127.0.0.1:{port}\n")
+except Exception:
+    write_ready({"pid": os.getpid(), "port": port, "status": "error", "traceback": traceback.format_exc()})
+    try:
+        import FreeCAD
+        FreeCAD.Console.PrintError(traceback.format_exc() + "\n")
+    except Exception:
+        pass

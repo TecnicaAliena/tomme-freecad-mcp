@@ -1,0 +1,23 @@
+{
+  "date": "2026-10-28",
+  "addons": [
+    {
+      "addon": "fasteners",
+      "repository": "https://github.com/shaise/FreeCAD_FastenersWB",
+      "commit": "fddd07af422b7d3a69098b32333711c5eeae184c",
+      "package_xml_sha256": "76b190b97139790d19b06aeed2cc51178260165d9792b20f22375d54993cfbca",
+      "version": "0.5.67",
+      "license": "GPL-2.0-or-later",
+      "bundled": false
+    },
+    {
+      "addon": "cables",
+      "repository": "https://github.com/sargo-devel/Cables",
+      "commit": "9d682762bfb0e8b1e0d636fa5367a583e3e627fd",
+      "package_xml_sha256": "ed00ba9223eaed6abb5107378004fb2376d9426727f751cc8e541c49dc4a435c",
+      "version": "0.4.1",
+      "license": "LGPL-3.0-or-later",
+      "bundled": false
+    }
+  ]
+}

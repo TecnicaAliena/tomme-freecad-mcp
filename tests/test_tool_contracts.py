@@ -1,0 +1,531 @@
+import ast
+import asyncio
+import importlib
+import json
+from pathlib import Path
+import sys
+import types
+import unittest
+from unittest.mock import Mock, patch
+
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "src"))
+
+from freecad_mcp import server
+from freecad_mcp.connection import FreeCADRemoteError
+
+
+class ToolContractTests(unittest.TestCase):
+    def test_stage11c_exchange_schemas_and_forwarding(self):
+        with patch.object(server._conn, "call_function", return_value={"references": []}) as call:
+            response = server.exchange_export("Doc", ["Assembly"], "C:/Temp/assembly.step",
+                server.StepExchange(format="step", step_schema="AP242"))
+            self.assertEqual(response.status, "success")
+            call.assert_called_once_with("freecad_ai_bridge.exchange_ops", "export_model", doc_name="Doc",
+                obj_names=["Assembly"], path="C:/Temp/assembly.step", options={"format": "step", "step_schema": "AP242"}, overwrite=False)
+        for options in [{"format": "step"}, {"format": "step", "step_schema": "AP203"},
+                        {"format": "stl", "encoding": "binary", "linear_deflection": True},
+                        {"format": "obj", "angular_deflection": 4}, {"format": "svg", "code": "pass"}]:
+            with self.subTest(options=options), patch.object(server._conn, "call_function") as call:
+                with self.assertRaises(Exception):
+                    asyncio.run(server.mcp.call_tool("exchange_export", dict(doc_name="Doc", obj_names=["Box"], path="C:/Temp/test.step", options=options)))
+                call.assert_not_called()
+
+    def test_stage11b_mesh_schemas_and_forwarding(self):
+        with patch.object(server._conn, "call_function", return_value={"reference": {"document": "Doc", "object": "Mesh"}}) as call:
+            self.assertEqual(server.mesh_from_shape("Doc", "Box", 0.05, 0.2).status, "success")
+            call.assert_called_once_with("freecad_ai_bridge.mesh_ops", "from_shape", doc_name="Doc", obj_name="Box",
+                linear_deflection=0.05, angular_deflection=0.2, name="Mesh")
+        for tool, arguments in [("mesh_create", dict(doc_name="Doc", facets=[])),
+                                ("mesh_create", dict(doc_name="Doc", facets=[[[0, 0, 0]]])),
+                                ("mesh_from_shape", dict(doc_name="Doc", obj_name="Box", linear_deflection=True)),
+                                ("mesh_repair", dict(doc_name="Doc", obj_name="Mesh", max_hole_edges=-1)),
+                                ("mesh_repair", dict(doc_name="Doc", obj_name="Mesh", orient_normals="yes")),
+                                ("mesh_to_shape", dict(doc_name="Doc", obj_name="Mesh", target="anything"))]:
+            with self.subTest(tool=tool), patch.object(server._conn, "call_function") as call:
+                with self.assertRaises(Exception):
+                    asyncio.run(server.mcp.call_tool(tool, arguments))
+                call.assert_not_called()
+
+    def test_stage11a_draft_schemas_forwarding_and_errors(self):
+        spec = server.DraftRectangle(kind="rectangle", length=40, width=20)
+        with patch.object(server._conn, "call_function", return_value={"reference": {"document": "Doc", "object": "Rectangle"}}) as call:
+            response = server.draft_create_element("Doc", spec)
+            self.assertEqual(response.status, "success")
+            call.assert_called_once_with("freecad_ai_bridge.draft_ops", "create_element",
+                doc_name="Doc", spec=spec.model_dump(), name="DraftElement")
+        for spec in [dict(kind="rectangle", length=40), dict(kind="circle", radius=0),
+                     dict(kind="line", points=[[0, 0, 0]]), dict(kind="text", text=[]),
+                     dict(kind="label", text=["Label"]), dict(kind="circle", radius=5, code="print(1)"),
+                     dict(kind="circle", radius=True), dict(kind="circle", radius=float("nan"))]:
+            with self.subTest(spec=spec), patch.object(server._conn, "call_function") as call:
+                with self.assertRaises(Exception):
+                    asyncio.run(server.mcp.call_tool("draft_create_element", dict(doc_name="Doc", spec=spec)))
+                call.assert_not_called()
+        for spec in [dict(kind="ortho_array", counts=[0, 3, 1], spacing=[1, 1, 0]),
+                     dict(kind="polar_array", count=True, axis=[0, 0, 1], center=[0, 0, 0])]:
+            with self.subTest(spec=spec), patch.object(server._conn, "call_function") as call:
+                with self.assertRaises(Exception):
+                    asyncio.run(server.mcp.call_tool("draft_create_array", dict(doc_name="Doc", base_name="Box", spec=spec)))
+                call.assert_not_called()
+        with patch.object(server._conn, "call_function", side_effect=FreeCADRemoteError(
+                "Source removed", "draft_reference_lost", {"state": "unchanged"})):
+            self.assertEqual(server.draft_inspect("Doc", "Array").error.code, "draft_reference_lost")
+
+    def test_stage10b_schemas_forwarding(self):
+        selection = server.DrawingSelection(document="Doc", object="View", revision="session:1", subelement="Edge0")
+        with patch.object(server._conn, "call_function", return_value={}) as call:
+            server.techdraw_create_dimension("Doc", "Page", "diameter", [selection], 80, 100)
+            call.assert_called_once_with("freecad_ai_bridge.techdraw_ops", "create_dimension", doc_name="Doc",
+                page_name="Page", kind="diameter", selections=[selection.model_dump()], x=80, y=100, name="Dimension")
+        for tool, arguments in [
+            ("techdraw_create_dimension", dict(doc_name="Doc", page_name="Page", kind="text", selections=[selection.model_dump()], x=1, y=1)),
+            ("techdraw_create_detail", dict(doc_name="Doc", page_name="Page", base_view="View", anchor=[0], radius=1, x=1, y=1)),
+            ("techdraw_create_annotation", dict(doc_name="Doc", page_name="Page", text=[], x=1, y=1)),
+            ("techdraw_create_leader", dict(doc_name="Doc", page_name="Page", view_name="View", points=[[0, 0]]))]:
+            with self.subTest(tool=tool), patch.object(server._conn, "call_function") as call:
+                with self.assertRaises(Exception):
+                    asyncio.run(server.mcp.call_tool(tool, arguments))
+                call.assert_not_called()
+
+    def test_stage10a_schemas_forwarding_and_errors(self):
+        with patch.object(server._conn, "call_function", return_value={
+                "reference": {"document": "Doc", "object": "Page"}, "paper_mm": [297, 210]}) as call:
+            response = server.techdraw_create_page("Doc", "ISO/A4_Landscape_TD.svg")
+            self.assertEqual(response.status, "success")
+            call.assert_called_once_with("freecad_ai_bridge.techdraw_ops", "create_page",
+                                         doc_name="Doc", template="ISO/A4_Landscape_TD.svg", name="Page")
+        with patch.object(server._conn, "call_function", return_value={}) as call:
+            server.techdraw_set_layout("Doc", "Page", texts={"TITLE": "Drawing"})
+            call.assert_called_once_with("freecad_ai_bridge.techdraw_ops", "set_layout",
+                                         doc_name="Doc", page_name="Page", texts={"TITLE": "Drawing"})
+        for tool, arguments in [
+            ("techdraw_create_page", {"doc_name": " ", "template": "test.svg"}),
+            ("techdraw_create_view", {"doc_name": "Doc", "page_name": "Page", "source_names": [],
+                                     "direction": [0, 0, 1], "x": 10, "y": 10}),
+            ("techdraw_create_view", {"doc_name": "Doc", "page_name": "Page", "source_names": ["Box"],
+                                     "direction": [0, 1], "x": 10, "y": 10}),
+            ("techdraw_set_layout", {"doc_name": "Doc", "page_name": "Page", "scale": 0}),
+            ("techdraw_export_page", {"doc_name": "Doc", "page_name": "Page", "path": "test.pdf",
+                                     "format": "dxf"}),
+            ("techdraw_export_page", {"doc_name": "Doc", "page_name": "Page", "path": "test.pdf",
+                                     "format": "pdf", "overwrite": "yes"}),
+        ]:
+            with self.subTest(tool=tool), patch.object(server._conn, "call_function") as call:
+                with self.assertRaises(Exception):
+                    asyncio.run(server.mcp.call_tool(tool, arguments))
+                call.assert_not_called()
+        with patch.object(server._conn, "call_function", side_effect=FreeCADRemoteError(
+                "Source removed", "drawing_reference_lost", {"state": "unchanged"})):
+            response = server.techdraw_inspect_page("Doc", "Page")
+            self.assertEqual(response.error.code, "drawing_reference_lost")
+
+    def test_techdraw_scrub_edges_schema_forwarding_and_errors(self):
+        selection = {"document": "Doc", "object": "Box", "revision": "session:1", "subelement": "Edge1"}
+        result = {"name": "ScrubbedEdges", "reference": {"document": "Doc", "object": "ScrubbedEdges"},
+                  "input_edges": 2, "output_edges": 1, "parametric": False}
+        with patch.object(server._conn, "call_function", return_value=result) as call:
+            response = server.techdraw_scrub_edges("Doc", [server.SubelementSelection(**selection)] * 2)
+            self.assertEqual(response.status, "success")
+            self.assertEqual(response.data["output_edges"], 1)
+            call.assert_called_once_with("freecad_ai_bridge.part_ops", "scrub_edges", doc_name="Doc",
+                                         edges=[selection, selection], name="ScrubbedEdges")
+        for arguments in [{"doc_name": "Doc", "edges": []},
+                          {"doc_name": " ", "edges": [selection]},
+                          {"doc_name": "Doc", "edges": [selection] * 257},
+                          {"doc_name": "Doc", "edges": ["Edge1"]}]:
+            with self.subTest(arguments=arguments), patch.object(server, "_call") as call:
+                with self.assertRaises(Exception):
+                    asyncio.run(server.mcp.call_tool("techdraw_scrub_edges", arguments))
+                call.assert_not_called()
+        with patch.object(server._conn, "call_function", side_effect=FreeCADRemoteError(
+                "Not available", "unsupported_feature", {"state": "unchanged"})):
+            response = server.techdraw_scrub_edges("Doc", [server.SubelementSelection(**selection)])
+            self.assertEqual(response.error.code, "unsupported_feature")
+
+    def test_stage9_assembly_schemas_and_forwarding(self):
+        with patch.object(server._conn, "call_function", return_value={
+                "reference": {"document": "AsmDoc", "object": "Assembly"}, "name": "Assembly"}) as call:
+            response = server.assembly_create("AsmDoc")
+            self.assertEqual(response.status, "success")
+            call.assert_called_once_with("freecad_ai_bridge.assembly_ops", "create_assembly",
+                                         doc_name="AsmDoc", name="Assembly")
+        with patch.object(server._conn, "call_function", return_value={
+                "reference": {"document": "AsmDoc", "object": "Joint"}, "joint_type": "Revolute"}) as call:
+            response = server.assembly_create_joint(
+                "AsmDoc", "Assembly", "revolute", "Base", "Arm", angle_min=-90, angle_max=90)
+            self.assertEqual(response.data["joint_type"], "Revolute")
+            self.assertEqual(call.call_args.args, ("freecad_ai_bridge.assembly_ops", "create_joint"))
+            self.assertEqual(call.call_args.kwargs["joint_type"], "revolute")
+            self.assertEqual(call.call_args.kwargs["angle_min"], -90)
+        for tool, arguments in [
+            ("assembly_create", {"doc_name": ""}),
+            ("assembly_add_component", {"doc_name": "Doc", "assembly_name": "Assembly",
+                                        "source_document": "Source", "source_object": "Part", "position": [0, 0]}),
+            ("assembly_create_joint", {"doc_name": "Doc", "assembly_name": "Assembly",
+                                       "joint_type": "hinge", "component1": "A", "component2": "B"}),
+            ("assembly_set_component_pose", {"doc_name": "Doc", "assembly_name": "Assembly",
+                                             "component_name": "A", "position": [0, 0, 0],
+                                             "rotation": [0, 0, 0], "solve": "yes"}),
+            ("assembly_check_collisions", {"doc_name": "Doc", "assembly_name": "Assembly",
+                                           "volume_tolerance": -1}),
+        ]:
+            with self.subTest(tool=tool), patch.object(server, "_call") as call:
+                with self.assertRaises(Exception):
+                    asyncio.run(server.mcp.call_tool(tool, arguments))
+                call.assert_not_called()
+
+    def test_stage8_job_schemas_and_forwarding(self):
+        step = server.BatchStep(id="box", operation="part_box", doc_name="Doc",
+                                arguments={"length": 1, "width": 1, "height": 1})
+        with patch.object(server._conn, "start_job", return_value={
+                "job_id": "00000000-0000-4000-8000-000000000001", "status": "queued"}) as start:
+            response = server.start_batch_job([step])
+            self.assertEqual(response.data["status"], "queued")
+            start.assert_called_once_with(
+                "freecad_ai_bridge.operations", "execute_batch",
+                steps=[step.model_dump()], atomic=True, preview=False)
+        with patch.object(server._conn, "get_job", return_value={"status": "succeeded", "warnings": []}) as get:
+            response = server.get_job("00000000-0000-4000-8000-000000000001")
+            self.assertEqual(response.data["status"], "succeeded")
+            get.assert_called_once()
+        for tool, arguments in [
+            ("start_batch_job", {"steps": []}),
+            ("start_batch_job", {"steps": [step.model_dump()], "atomic": "yes"}),
+            ("get_job", {"job_id": "not-a-job"}),
+            ("cancel_job", {"job_id": "00000000-0000-0000-0000-000000000000"}),
+        ]:
+            with self.subTest(tool=tool), patch.object(server._conn, "call_function") as call:
+                with self.assertRaises(Exception):
+                    asyncio.run(server.mcp.call_tool(tool, arguments))
+                call.assert_not_called()
+
+    def test_stage8_paginated_object_overview(self):
+        result = {"reference": {"document": "Doc"}, "offset": 10, "limit": 5,
+                  "total": 20, "has_more": True, "objects": []}
+        with patch.object(server, "_call", return_value=result) as call:
+            response = server.list_objects_page("Doc", offset=10, limit=5)
+            self.assertTrue(response.data["has_more"])
+            call.assert_called_once_with("freecad_ai_bridge.operations", "list_objects_page",
+                                         doc_name="Doc", offset=10, limit=5)
+        for arguments in [{"doc_name": "Doc", "offset": -1},
+                          {"doc_name": "Doc", "limit": 0},
+                          {"doc_name": "Doc", "limit": 257}]:
+            with self.subTest(arguments=arguments), patch.object(server, "_call") as call:
+                with self.assertRaises(Exception):
+                    asyncio.run(server.mcp.call_tool("list_objects_page", arguments))
+                call.assert_not_called()
+
+    def test_stage7a_schemas_and_forwarding(self):
+        for tool, arguments in [
+            ("part_wire", {"obj_name": "Box", "edges": []}),
+            ("part_shell", {"face_names": []}),
+            ("part_loft", {"section_names": ["OnlyOne"]}),
+            ("part_sweep", {"profile_name": "Profile", "path_name": "Path", "transition": "unknown"}),
+        ]:
+            with self.subTest(tool=tool), patch.object(server._conn, "call_function") as call:
+                with self.assertRaises(Exception):
+                    asyncio.run(server.mcp.call_tool(tool, arguments))
+                call.assert_not_called()
+        with patch.object(server._conn, "call_function", return_value={"name": "Extrusion"}) as call:
+            result = json.loads(server.part_extrude("Face", 0, 0, 10, doc_name="Doc"))
+            self.assertEqual(result["name"], "Extrusion")
+            call.assert_called_once_with(
+                "freecad_ai_bridge.part_ops", "extrude", obj_name="Face",
+                vector_x=0, vector_y=0, vector_z=10, solid=True,
+                name="Extrusion", doc_name="Doc")
+
+    def test_stage7b_schemas_and_forwarding(self):
+        for tool, arguments in [
+            ("part_offset_2d", {"obj_name": "Wire", "distance": 1, "join": "unknown"}),
+            ("part_offset_shape", {"obj_name": "Solid", "distance": 1, "join": "unknown"}),
+            ("part_sew", {"face_names": []}),
+        ]:
+            with self.subTest(tool=tool), patch.object(server._conn, "call_function") as call:
+                with self.assertRaises(Exception):
+                    asyncio.run(server.mcp.call_tool(tool, arguments))
+                call.assert_not_called()
+        with patch.object(server._conn, "call_function", return_value={"name": "Split", "num_parts": 2}) as call:
+            result = json.loads(server.part_split("Box", plane_origin=[5, 0, 0],
+                                                  plane_normal=[1, 0, 0], doc_name="Doc"))
+            self.assertEqual(result["num_parts"], 2)
+            call.assert_called_once_with(
+                "freecad_ai_bridge.part_ops", "split_shape", obj_name="Box",
+                plane_origin=[5, 0, 0], plane_normal=[1, 0, 0],
+                name="Split", doc_name="Doc")
+
+    def test_stage6a_schemas_and_forwarding(self):
+        for arguments in [
+            {"feature_names": ["Pocket"], "transformations": [{"type": "linear", "length": 0, "occurrences": 2}]},
+            {"feature_names": ["Pocket"], "transformations": [{"type": "mirrored", "plane": "XY", "unknown": 1}]},
+        ]:
+            with self.subTest(arguments=arguments), patch.object(server._conn, "call_function") as call:
+                with self.assertRaises(Exception):
+                    asyncio.run(server.mcp.call_tool("partdesign_multi_transform", arguments))
+                call.assert_not_called()
+        selection = {"document": "Doc", "object": "Pad", "revision": "session:1", "subelement": "Face1"}
+        with patch.object(server._conn, "call_function", return_value={"name": "Pad2"}) as call:
+            server.partdesign_pad("Sketch", 10, end_condition="up_to_face",
+                                  target_selection=server.SubelementSelection(**selection), doc_name="Doc")
+            call.assert_called_once_with(
+                "freecad_ai_bridge.partdesign_ops", "pad", sketch_name="Sketch", length=10,
+                name="Pad", symmetric=False, reversed=False, end_condition="up_to_face",
+                target_selection=selection, doc_name="Doc")
+        with patch.object(server._conn, "call_function", return_value={"name": "DatumPlane"}) as call:
+            server.partdesign_datum("Body", "plane", x=2, doc_name="Doc")
+            call.assert_called_once_with(
+                "freecad_ai_bridge.partdesign_ops", "create_datum", body_name="Body", kind="plane",
+                x=2, y=0, z=0, rotation_x=0,
+                rotation_y=0, rotation_z=0, doc_name="Doc")
+        with patch.object(server._conn, "call_function", return_value={"name": "Pipe"}) as call:
+            server.partdesign_sweep("Profile", "Path", path_edges=["Edge1"],
+                                    orientation="frenet", transition="round", doc_name="Doc")
+            call.assert_called_once_with(
+                "freecad_ai_bridge.partdesign_ops", "sweep", sketch_name="Profile",
+                spine_name="Path", name="Sweep", solid=True, path_edges=["Edge1"],
+                orientation="frenet", transition="round", doc_name="Doc")
+
+    def test_stage5_schemas_and_forwarding(self):
+        for tool, arguments in [
+            ("sketch_copy", {"sketch_name": "Sketch", "geometry_indices": [], "offset_x": 1, "offset_y": 2}),
+            ("sketch_copy", {"sketch_name": "Sketch", "geometry_indices": list(range(101)), "offset_x": 1, "offset_y": 2}),
+            ("sketch_add_external", {"sketch_name": "Sketch", "selection": {"document": "Doc", "object": "Box", "subelement": "Edge1"}}),
+        ]:
+            with self.subTest(tool=tool), patch.object(server._conn, "call_function") as call:
+                with self.assertRaises(Exception):
+                    asyncio.run(server.mcp.call_tool(tool, arguments))
+                call.assert_not_called()
+        selection = {"document": "Doc", "object": "Box", "revision": "session:1", "subelement": "Edge1"}
+        with patch.object(server._conn, "call_function", return_value={"geometry_index": -3}) as call:
+            result = json.loads(server.sketch_add_external("Sketch", server.SubelementSelection(**selection), doc_name="Doc"))
+            self.assertEqual(result["geometry_index"], -3)
+            call.assert_called_once_with("freecad_ai_bridge.sketcher_ops", "add_external_geometry",
+                                         sketch_name="Sketch", selection=selection,
+                                         defining=False, intersection=False, doc_name="Doc")
+        with patch.object(server._conn, "call_function", return_value={"constraint_index": 0}) as call:
+            server.sketch_set_constraint_mode("Sketch", 0, active=False, doc_name="Doc")
+            call.assert_called_once_with("freecad_ai_bridge.sketcher_ops", "set_constraint_mode",
+                                         sketch_name="Sketch", constraint_idx=0, active=False, doc_name="Doc")
+
+    def test_stage4_schemas_and_forwarding(self):
+        for tool, arguments in [("list_subelements", {"doc_name": "Doc", "obj_name": "Box", "kind": "solid"}),
+                                 ("list_subelements", {"doc_name": "Doc", "obj_name": "Box", "kind": "edge", "limit": 257}),
+                                 ("select_subelement", {"doc_name": "Doc", "obj_name": "Box", "kind": "face", "filters": {"unknown": 1}}),
+                                 ("select_subelement", {"doc_name": "Doc", "obj_name": "Box", "kind": "face", "filters": {"position": [1, 2]}}),
+                                 ("resolve_subelement", {"selection": {"document": "Doc", "object": "Box", "subelement": "Face1"}})]:
+            with self.subTest(tool=tool, arguments=arguments), patch.object(server._conn, "call_function") as call:
+                with self.assertRaises(Exception):
+                    asyncio.run(server.mcp.call_tool(tool, arguments))
+                call.assert_not_called()
+        selection = {"document": "Doc", "object": "Box", "revision": "session:1", "subelement": "Face1"}
+        with patch.object(server._conn, "call_function", return_value={"selection": selection}) as call:
+            response = server.resolve_subelement(server.SubelementSelection(**selection))
+            self.assertEqual(response.status, "success")
+            call.assert_called_once_with("freecad_ai_bridge.geometry_ops", "resolve_subelement", selection=selection)
+        with patch.object(server._conn, "call_function", side_effect=FreeCADRemoteError("Changed", "stale_selection", {"state": "unchanged"})):
+            response = server.resolve_subelement(server.SubelementSelection(**selection))
+            self.assertEqual(response.error.code, "stale_selection")
+
+    def test_stage4_image_and_measurement_contracts(self):
+        target = {"document": "Doc", "object": "Box"}
+        for tool, arguments in [("measure_distance", {"first": target, "second": dict(target, subelement="Edge1")}),
+                                 ("check_interference", {"first": target, "second": target, "volume_tolerance": -1}),
+                                 ("capture_view", {"doc_name": "Doc", "width": 4096}),
+                                 ("capture_view", {"doc_name": "Doc", "view": "unknown"}),
+                                 ("highlight_subelements", {"doc_name": "Doc", "selections": [target]})]:
+            with self.subTest(tool=tool), patch.object(server._conn, "call_function") as call:
+                with self.assertRaises(Exception):
+                    asyncio.run(server.mcp.call_tool(tool, arguments))
+                call.assert_not_called()
+        result = {"reference": {"document": "Doc"}, "width": 320, "height": 240, "image_base64": "aW1hZ2U="}
+        with patch.object(server._conn, "call_function", return_value=result):
+            contents = asyncio.run(server.mcp.call_tool("capture_view", {"doc_name": "Doc"}))
+            self.assertEqual(contents[0].type, "text")
+            self.assertEqual(json.loads(contents[0].text)["status"], "success")
+            self.assertEqual(contents[1].type, "image")
+            self.assertEqual(contents[1].mimeType, "image/png")
+
+    def test_stage3_schemas_and_null_forwarding(self):
+        for tool, arguments in [("inspect_document", {}), ("get_properties", {"doc_name": "Doc", "obj_name": ""}),
+                                 ("save_document_safe", {"doc_name": "Doc", "overwrite": "yes"}),
+                                 ("close_document_safe", {"doc_name": "Doc", "discard_changes": 1}),
+                                 ("create_container", {"doc_name": "Doc", "name": "Body", "kind": "arbitrary"}),
+                                 ("set_properties", {"doc_name": "Doc", "obj_name": "Box", "values": {}}),
+                                 ("set_spreadsheet_cells", {"doc_name": "Doc", "obj_name": "Sheet", "cells": {"A1": 42}})]:
+            with self.subTest(tool=tool), patch.object(server._conn, "call_function") as call:
+                with self.assertRaises(Exception):
+                    asyncio.run(server.mcp.call_tool(tool, arguments))
+                call.assert_not_called()
+        with patch.object(server._conn, "call_function", return_value={"reference": {"document": "Doc", "object": "Box"}}) as call:
+            response = server.set_expression("Doc", "Box", "Length", None)
+            self.assertEqual(response.status, "success")
+            call.assert_called_once_with("freecad_ai_bridge.document_ops", "set_expression", doc_name="Doc", obj_name="Box",
+                                         property_name="Length", expression=None)
+        with patch.object(server._conn, "call_function", side_effect=FreeCADRemoteError(
+                "Denied", "property_read_only", {"state": "rolled_back"})):
+            response = server.set_properties("Doc", "Box", {"Shape": "invalid"})
+            self.assertEqual(response.error.code, "property_read_only")
+            self.assertEqual(response.error.state, "rolled_back")
+
+    def test_every_parameter_has_metadata_and_units_match_implementation(self):
+        tools = {tool.name: tool for tool in asyncio.run(server.mcp.list_tools())}
+        for tool in tools.values():
+            for name, schema in tool.inputSchema.get("properties", {}).items():
+                with self.subTest(tool=tool.name, parameter=name):
+                    self.assertTrue(schema.get("description"))
+        for tool, parameter, unit in [("sketch_add_arc", "start_angle", "rad"),
+                                       ("sketch_add_ellipse", "angle", "rad"),
+                                       ("sketch_constrain_angle", "angle", "deg"),
+                                       ("part_box", "length", "mm"), ("screenshot", "width", "px")]:
+            self.assertEqual(tools[tool].inputSchema["properties"][parameter]["x-unit"], unit)
+        self.assertIn("parent_local", tools["move_object"].inputSchema["properties"]["dx"]["x-coordinate-system"])
+
+    def test_contract_schemas_and_validation(self):
+        tools = {tool.name: tool for tool in asyncio.run(server.mcp.list_tools())}
+        schema = tools["resolve_reference"].inputSchema
+        self.assertEqual(schema["required"], ["doc_name"])
+        self.assertEqual(schema["properties"]["doc_name"]["minLength"], 1)
+        self.assertIn("status", tools["resolve_reference"].outputSchema["properties"])
+        for arguments in [{}, {"doc_name": ""}, {"doc_name": " "}, {"doc_name": 42},
+                          {"doc_name": "Doc", "obj_name": ""}, {"doc_name": "Doc", "obj_name": 42}]:
+            with self.subTest(arguments=arguments), patch.object(server, "_call") as call:
+                with self.assertRaises(Exception):
+                    asyncio.run(server.mcp.call_tool("resolve_reference", arguments))
+                call.assert_not_called()
+
+    def test_contract_results_and_errors(self):
+        result = {"reference": {"document": "Doc", "object": "Box"}, "type": "Part::Box", "label": "Box label"}
+        with patch.object(server, "_call", return_value=result) as call:
+            response = server.resolve_reference("Doc", "Box")
+            call.assert_called_once_with("freecad_ai_bridge.operations", "resolve_reference", doc_name="Doc", obj_name="Box")
+            self.assertEqual(response.status, "success")
+            self.assertEqual(json.loads(response.model_dump_json())["references"][0]["object"], "Box")
+        details = {"message": "Missing", "cause": "BridgeError", "state": "unchanged",
+                   "references": [{"document": "Missing"}]}
+        with patch.object(server, "_call", side_effect=FreeCADRemoteError("Missing", "document_not_found", details)):
+            response = server.resolve_reference("Missing")
+            self.assertEqual(response.error.code, "document_not_found")
+            self.assertEqual(response.error.state, "unchanged")
+        with patch.object(server, "_call", side_effect=ConnectionError("Offline")):
+            response = server.get_capabilities()
+            self.assertEqual(response.error.code, "transport_error")
+            self.assertFalse(response.error.retryable)
+
+    def test_batch_schema_rejects_unknown_steps_and_nonboolean_flags(self):
+        arguments = {"steps": [{"id": "box", "operation": "part_box", "doc_name": "Doc",
+                                "arguments": {"length": 1, "width": 1, "height": 1}}]}
+        for override in [{"steps": []}, {"atomic": "false"}, {"preview": 1},
+                         {"steps": [dict(arguments["steps"][0], extra="not allowed")]},
+                         {"steps": [dict(arguments["steps"][0], operation="execute_python")]}]:
+            with self.subTest(override=override), patch.object(server, "_call") as call:
+                with self.assertRaises(Exception):
+                    asyncio.run(server.mcp.call_tool("execute_batch", dict(arguments, **override)))
+                call.assert_not_called()
+
+    def test_exact_references_in_two_documents(self):
+        first = Mock(Name="First", Label="Same label")
+        second = Mock(Name="Second", Label="Same label")
+        first.getObject.side_effect = lambda name: types.SimpleNamespace(Label="First box", TypeId="Part::Box") if name == "Box" else None
+        second.getObject.side_effect = lambda name: types.SimpleNamespace(Label="Second box", TypeId="Part::Box") if name == "Box" else None
+        freecad = types.SimpleNamespace(ActiveDocument=second, listDocuments=lambda: {"First": first, "Second": second})
+        with patch.dict(sys.modules, {"FreeCAD": freecad, "FreeCADGui": types.ModuleType("FreeCADGui")}), \
+                patch.object(sys, "path", [str(ROOT / "addon"), *sys.path]):
+            operations = importlib.import_module("freecad_ai_bridge.operations")
+            for name, label in [("First", "First box"), ("Second", "Second box")]:
+                result = operations.resolve_reference(name, "Box")
+                self.assertEqual(result["reference"], {"document": name, "object": "Box"})
+                self.assertEqual(result["label"], label)
+            for document, obj, code in [("Same label", None, "document_not_found"),
+                                        ("First", "First box", "object_not_found"),
+                                        ("Missing", "Box", "document_not_found"),
+                                        ("", None, "invalid_arguments"), ("First", 42, "invalid_arguments")]:
+                with self.subTest(document=document, object=obj), self.assertRaises(ValueError) as caught:
+                    operations.resolve_reference(document, obj)
+                self.assertEqual(caught.exception.code, code)
+            first.recompute.assert_not_called()
+            second.recompute.assert_not_called()
+            self.assertIs(freecad.ActiveDocument, second)
+
+    def test_all_rpc_targets_exist_and_accept_forwarded_arguments(self):
+        tree = ast.parse((ROOT / "src/freecad_mcp/server.py").read_text(encoding="utf-8"))
+        checked = 0
+        for call in ast.walk(tree):
+            if not isinstance(call, ast.Call) or not isinstance(call.func, ast.Name) or call.func.id not in {"_call", "_document_call", "_geometry_call", "_assembly_call", "_techdraw_call", "_draft_call", "_mesh_call", "_exchange_call"}:
+                continue
+            if call.func.id == "_call":
+                module_name, function_name = [argument.value for argument in call.args[:2]]
+            else:
+                modules = {"_document_call": "freecad_ai_bridge.document_ops",
+                           "_geometry_call": "freecad_ai_bridge.geometry_ops",
+                           "_assembly_call": "freecad_ai_bridge.assembly_ops",
+                           "_techdraw_call": "freecad_ai_bridge.techdraw_ops",
+                           "_draft_call": "freecad_ai_bridge.draft_ops",
+                           "_mesh_call": "freecad_ai_bridge.mesh_ops",
+                           "_exchange_call": "freecad_ai_bridge.exchange_ops"}
+                module_name, function_name = modules[call.func.id], call.args[0].value
+            path = ROOT / "addon" / (module_name.replace(".", "/") + ".py")
+            module = ast.parse(path.read_text(encoding="utf-8"))
+            functions = {node.name: node for node in module.body if isinstance(node, ast.FunctionDef)}
+            with self.subTest(target=f"{module_name}.{function_name}"):
+                self.assertIn(function_name, functions)
+                if call.func.id == "_assembly_call":
+                    checked += 1
+                    continue
+                target = functions[function_name]
+                parameters = [argument.arg for argument in target.args.args]
+                forwarded = {keyword.arg for keyword in call.keywords}
+                required = set(parameters[:len(parameters) - len(target.args.defaults)])
+                self.assertTrue(forwarded <= set(parameters), forwarded - set(parameters))
+                self.assertTrue(required <= forwarded, required - forwarded)
+            checked += 1
+        self.assertGreater(checked, 70)
+
+    def test_all_public_operations_have_tools(self):
+        tree = ast.parse((ROOT / "src/freecad_mcp/server.py").read_text(encoding="utf-8"))
+        targets = {
+            (call.args[0].value, call.args[1].value)
+            for call in ast.walk(tree)
+            if isinstance(call, ast.Call) and isinstance(call.func, ast.Name) and call.func.id == "_call"
+        }
+        targets.update(("freecad_ai_bridge.document_ops", call.args[0].value) for call in ast.walk(tree)
+                   if isinstance(call, ast.Call) and isinstance(call.func, ast.Name) and call.func.id == "_document_call")
+        targets.update(("freecad_ai_bridge.geometry_ops", call.args[0].value) for call in ast.walk(tree)
+               if isinstance(call, ast.Call) and isinstance(call.func, ast.Name) and call.func.id == "_geometry_call")
+        targets.update(("freecad_ai_bridge.assembly_ops", call.args[0].value) for call in ast.walk(tree)
+               if isinstance(call, ast.Call) and isinstance(call.func, ast.Name) and call.func.id == "_assembly_call")
+        targets.update(("freecad_ai_bridge.techdraw_ops", call.args[0].value) for call in ast.walk(tree)
+               if isinstance(call, ast.Call) and isinstance(call.func, ast.Name) and call.func.id == "_techdraw_call")
+        targets.update(("freecad_ai_bridge.draft_ops", call.args[0].value) for call in ast.walk(tree)
+               if isinstance(call, ast.Call) and isinstance(call.func, ast.Name) and call.func.id == "_draft_call")
+        targets.update(("freecad_ai_bridge.mesh_ops", call.args[0].value) for call in ast.walk(tree)
+               if isinstance(call, ast.Call) and isinstance(call.func, ast.Name) and call.func.id == "_mesh_call")
+        targets.update(("freecad_ai_bridge.exchange_ops", call.args[0].value) for call in ast.walk(tree)
+               if isinstance(call, ast.Call) and isinstance(call.func, ast.Name) and call.func.id == "_exchange_call")
+        for path in (ROOT / "addon/freecad_ai_bridge").glob("*_ops.py"):
+            module_name = f"freecad_ai_bridge.{path.stem}"
+            module = ast.parse(path.read_text(encoding="utf-8"))
+            for node in module.body:
+                if isinstance(node, ast.FunctionDef) and not node.name.startswith("_"):
+                    with self.subTest(function=node.name):
+                        self.assertIn((module_name, node.name), targets)
+
+    def test_new_tools_registered_with_mcp(self):
+        tools = asyncio.run(server.mcp.list_tools())
+        names = {tool.name for tool in tools}
+        self.assertEqual(len(names), len(tools))
+        self.assertTrue({"partdesign_subtractive_loft", "partdesign_subtractive_pipe",
+                         "partdesign_datum", "partdesign_multi_transform", "partdesign_edit_feature",
+                         "part_fillet", "part_chamfer", "export_obj"} <= names)
+
+    def test_screenshot_returns_native_mcp_image(self):
+        with patch.object(server, "_call", return_value={"image_base64": "aW1hZ2U="}):
+            image = server.screenshot().to_image_content()
+            self.assertEqual(image.type, "image")
+            self.assertEqual(image.mimeType, "image/png")
+            self.assertEqual(image.data, "aW1hZ2U=")
+
+
+if __name__ == "__main__":
+    unittest.main()
+

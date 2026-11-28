@@ -1,0 +1,17 @@
+[build-system]
+requires = ["hatchling>=1.26"]
+build-backend = "hatchling.build"
+
+[project]
+name = "tomme-freecad-mcp"
+version = "0.3.1"
+description = "Local MCP host for a dedicated FreeCAD 1.1.4 instance"
+requires-python = ">=3.12,<3.13"
+license = { text = "MIT" }
+dependencies = ["mcp[cli]==1.30.0"]
+
+[project.scripts]
+tomme-freecad-mcp = "tomme_freecad_mcp.server:main"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/tomme_freecad_mcp", "src/freecad_mcp"]

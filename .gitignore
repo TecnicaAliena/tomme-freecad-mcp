@@ -1,0 +1,17 @@
+.venv/
+.opencode/
+__pycache__/
+*.pyc
+profile/
+opencode.local.json
+config/sheetmetal.json
+config/addons.json
+package_manifest.json
+*.zip
+*.log
+*.FCStd*
+*.step
+dist/
+build/
+
+outputs/

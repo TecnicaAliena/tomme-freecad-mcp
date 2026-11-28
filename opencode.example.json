@@ -1,0 +1,20 @@
+{
+  "$schema": "https://opencode.ai/config.json",
+  "mcp": {
+    "tomme-freecad": {
+      "type": "local",
+      "command": [
+        "{env:TOMMECAD_PACKAGE_ROOT}/.venv/Scripts/python.exe",
+        "-m",
+        "tomme_freecad_mcp.server"
+      ],
+      "environment": {
+        "PYTHONPATH": "{env:TOMMECAD_PACKAGE_ROOT}/src",
+        "TOMME_FREECAD_PORT": "9987",
+        "TOMME_MCP_PROFILE": "all"
+      },
+      "timeout": 30000,
+      "enabled": true
+    }
+  }
+}
