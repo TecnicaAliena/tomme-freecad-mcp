@@ -1,101 +1,102 @@
-# Demo su un altro PC Windows con Internet
+# Demo on another Windows PC with Internet access
 
-Questo pacchetto si estrae in una cartella indipendente da TommeCAD2.
-Il riconoscitore STEP e i modelli aziendali non sono inclusi.
-Richiede FreeCAD 1.1.x (verificato 1.1.4), Python 3.12, OpenCode e, per la
-lamiera, il workbench ufficiale SheetMetal compatibile installato in FreeCAD.
+This package extracts to a folder independent of TommeCAD2. The STEP
+recognizer and company models are not included. It requires FreeCAD 1.1.x
+(verified with 1.1.4), Python 3.12, OpenCode, and, for sheet metal, the
+compatible official SheetMetal workbench installed in FreeCAD.
 
-## Preparazione da CMD (percorso consigliato)
+## Preparation from CMD (recommended)
 
-1. Estrarre `tomme-freecad-mcp.zip` in una cartella scelta sul PC.
-2. Aprire **Prompt dei comandi** (CMD) nella cartella estratta ed eseguire:
+1. Extract `tomme-freecad-mcp.zip` to a folder on the PC.
+2. Open **Command Prompt** (CMD) in the extracted folder and run:
 
 ```bat
 Setup.cmd
 ```
 
-Lo script usa `%LOCALAPPDATA%\Programs\Python\Python312\python.exe` oppure
-`py -3.12`, crea `.venv`, installa il pacchetto e scrive
-`opencode.local.json`. Se vuoi controllare il piano senza modifiche:
-`Setup.cmd --dry-run`. In caso di errore, il codice di uscita viene restituito
-al prompt.
+The script uses `%LOCALAPPDATA%\Programs\Python\Python312\python.exe` or
+`py -3.12`, creates `.venv`, installs the package, and writes
+`opencode.local.json`. To preview the plan without making changes, run
+`Setup.cmd --dry-run`. If an error occurs, the exit code is returned to the
+prompt.
 
-3. Se SheetMetal è installato in una cartella non rilevata automaticamente,
-impostare il percorso nella stessa finestra CMD prima di avviare FreeCAD:
+3. If SheetMetal is installed in a folder that is not detected automatically,
+set the path in the same CMD window before launching FreeCAD:
 
 ```bat
-set TOMME_SHEETMETAL_PATH=C:\percorso\Mod\SheetMetal
+set TOMME_SHEETMETAL_PATH=C:\path\Mod\SheetMetal
 ```
 
-In alternativa, impostare `config\sheetmetal.json` con il percorso assoluto, per
-esempio `{"path":"C:/percorso/Mod/SheetMetal"}`. Non occorre copiare il runtime
-Python di FreeCAD né modificare il PATH globale.
+Alternatively, set the absolute path in `config\sheetmetal.json`, for example
+`{"path":"C:/path/Mod/SheetMetal"}`. You do not need to copy FreeCAD's Python
+runtime or change the global PATH.
 
-## Avvio e collegamento da CMD
+## Launch and connect from CMD
 
-Nella stessa finestra CMD:
+In the same CMD window, run:
 
 ```bat
 Start-FreeCAD.cmd
 Start-OpenCode.cmd
 ```
 
-FreeCAD si avvia in una nuova finestra visibile, dedicata a questo bridge, con
-profilo e file di configurazione separati. Per un'installazione non standard:
+FreeCAD opens in a new visible window dedicated to this bridge, with a separate
+profile and configuration file. For a nonstandard installation:
 
 ```bat
 Start-FreeCAD.cmd --freecad "D:\Apps\FreeCAD 1.1\bin\freecad.exe"
 ```
 
-`Start-FreeCAD.cmd --dry-run` mostra il comando senza avviare FreeCAD. La porta
-predefinita è 9987. Se è occupata, il launcher mostra un errore e non avvia né
-termina processi. Ogni avvio crea una directory distinta sotto
-`profile\interactive-*`; il file `ready.json` in quella directory riporta
-esito, versione, PID e porta del bridge. Verificare il file dopo che FreeCAD ha
-completato l'avvio.
+`Start-FreeCAD.cmd --dry-run` prints the command without launching FreeCAD.
+The default port is 9987. If it is occupied, the launcher displays an error and
+does not start or terminate any processes. Each launch creates a separate
+directory under `profile\interactive-*`. The `ready.json` file in that
+directory reports the bridge status, version, PID, and port. Check the file
+after FreeCAD finishes starting.
 
-La configurazione generata abilita **l'intero catalogo CAD strutturato**. Non
-sceglie il modello OpenCode e non contiene credenziali: usare il modello già
-configurato sulla postazione. `Start-OpenCode.cmd` seleziona il file locale
-`opencode.local.json` solo per il processo avviato dal launcher. Il setup non
-cambia la policy di esecuzione PowerShell.
+The generated configuration enables the **entire structured CAD catalog**.
+It does not select the OpenCode model and contains no credentials. Use the
+model already configured on the machine. `Start-OpenCode.cmd` selects the local
+`opencode.local.json` file only for the process launched by that command. Setup
+does not change the PowerShell execution policy.
 
-### Alternativa PowerShell
+### PowerShell alternative
 
-Se la policy locale consente l'esecuzione degli script, è possibile usare i
-launcher PowerShell già inclusi:
+If the local policy allows scripts to run, you can use the included PowerShell
+launchers:
 
 ```powershell
 .\Setup.ps1
-$env:TOMME_SHEETMETAL_PATH = 'C:\percorso\Mod\SheetMetal'
+$env:TOMME_SHEETMETAL_PATH = 'C:\path\Mod\SheetMetal'
 .\Start-FreeCAD.ps1 -ShowWindow
 .\Start-OpenCode.cmd
 ```
 
-Se PowerShell blocca gli script, usare la sequenza CMD precedente; non è
-necessario modificare la policy.
+If PowerShell blocks scripts, use the CMD sequence above. There is no need to
+change the policy.
 
-## Esempi di richieste per l'agente
+## Example requests for the agent
 
-- «Controlla le capacità FreeCAD e SheetMetal. Crea un documento nuovo,
-  uno sketch rettangolare 50×30 mm con vincoli geometrici e quote governanti,
-  un Pad da 5 mm. Misura volume e stato del solver. Modifica la larghezza
-  a 60 mm e verifica la variazione; prova undo e redo.»
-- «Crea una base lamiera 50×40×2 mm. Cerca sul solido il bordo rettilineo da
-  50 mm, crea una parete piegata a 90°, raggio interno 2 mm, lunghezza 15 mm.
-  Verifica che sia SMBendWall. Crea lo sviluppo con K-factor 0,4 ANSI, scelto
-  solo per questa dimostrazione. Salva e riapri, controlla proxy e solidi.»
-- «Crea tre componenti in un documento nuovo. Inseriscili in Assembly nativo,
-  fissa il primo e applica due giunti Fixed agli altri. Sposta deliberatamente
-  un componente, risolvi e verifica il ripristino. Controlla interferenze,
-  salva e riapri, ripeti la risoluzione.»
+- “Check FreeCAD and SheetMetal capabilities. Create a new document, a 50×30 mm
+  rectangular sketch with geometric constraints and driving dimensions, and a
+  5 mm Pad. Measure the volume and solver state. Change the width to 60 mm and
+  verify the change. Try undo and redo.”
+- “Create a 50×40×2 mm sheet metal base. Find the 50 mm straight edge on the
+  solid, create a 90° bent wall with a 2 mm inside radius and 15 mm length.
+  Verify that it is an SMBendWall. Create the flat pattern with K-factor 0.4
+  ANSI, chosen only for this demonstration. Save and reopen, then check the
+  proxy and solids.”
+- “Create three components in a new document. Insert them into a native
+  Assembly, fix the first, and apply two Fixed joints to the others. Deliberately
+  move one component, solve, and verify that it is restored. Check for
+  interference, save and reopen, then solve again.”
 
-L'agente deve usare i nomi restituiti dai tool e riferimenti geometrici
-aggiornati. Non deve inventare indici EdgeN/FaceN o usare Block come
-sostituto dei vincoli richiesti. I valori produttivi delle demo non sono
-prescrizioni per pezzi reali.
+The agent must use names returned by the tools and current geometric
+references. It must not invent EdgeN/FaceN indices or use Block as a substitute
+for the requested constraints. The demo's manufacturing values are not
+specifications for real parts.
 
-## Utilizzo senza MCP, da Python
+## Use without MCP, from Python
 
 ```python
 from tomme_freecad_mcp.client import FreeCADClient
@@ -106,12 +107,12 @@ base = cad.create_sheet_base('PythonDemo', 50, 40, 2)
 print(base)
 ```
 
-Questa API usa le funzioni del bridge, i cui nomi possono differire dagli
-alias MCP. Non esegue FreeCAD nel processo Python esterno.
+This API uses bridge functions, whose names may differ from MCP aliases. It
+does not run FreeCAD in the external Python process.
 
-## Confini della consegna
+## Scope of this release
 
-La connessione, i contratti, i file CAD e i test deterministici sono
-riproducibili; non è stato misurato qui il tasso di successo di uno specifico
-LLM su richieste libere. Non si installa un nuovo addon nella GUI personale,
-non si espone RPC in rete e non si crea un repository pubblico.
+The connection, contracts, CAD files, and deterministic tests are
+reproducible. The success rate of any specific LLM on open-ended requests has
+not been measured here. The package does not install an addon in a user's
+personal GUI, expose RPC over the network, or create a public repository.

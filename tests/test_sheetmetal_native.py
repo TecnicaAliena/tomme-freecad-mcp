@@ -9,19 +9,20 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[2]
 PYTHON = Path.home() / "AppData/Local/Programs/FreeCAD 1.1/bin/python.exe"
+SHEETMETAL = Path(os.environ.get("TOMME_SHEETMETAL_PATH", ROOT / "third_party/FreeCAD_SheetMetal"))
 OUT = ROOT / "outputs/freecad-mcp-sheetmetal-20261020"
 
 
 class NativeSheetMetalTests(unittest.TestCase):
-    @unittest.skipUnless(PYTHON.is_file(), "bundled FreeCAD Python is unavailable")
+    @unittest.skipUnless(PYTHON.is_file() and SHEETMETAL.is_dir(), "FreeCAD Python or SheetMetal is unavailable")
     def test_native_base_wall_rollback_and_reopen(self):
         OUT.mkdir(parents=True, exist_ok=True)
         native = OUT / "sheetmetal-bridge-roundtrip.FCStd"
         script = r'''
 import json, os, sys
-sys.path.insert(0, os.path.join(ROOT, "freecad-mcp", "addon"))
-sys.path.insert(0, os.path.join(ROOT, "third_party", "FreeCAD_SheetMetal"))
-os.environ["TOMME_SHEETMETAL_PATH"] = os.path.join(ROOT, "third_party", "FreeCAD_SheetMetal")
+sys.path.insert(0, __ADDON_PATH__)
+sys.path.insert(0, __SHEETMETAL_PATH__)
+os.environ["TOMME_SHEETMETAL_PATH"] = __SHEETMETAL_PATH__
 import FreeCAD as App
 from tomme_freecad_bridge import capabilities, create_base, add_wall, inspect, unfold
 doc=App.newDocument("BridgeSheetTest")
@@ -122,7 +123,7 @@ print(json.dumps({"capabilities":capabilities(),"base":base,"wall":result,"unfol
                   "thickness_edit_changed_pad_length":abs(t1-t0),
                   "unfold_followed_source_edit":True,"edit_changed_volume":abs(v1-v2),"passed":True}))
 App.closeDocument(doc.Name)
-'''.replace("ROOT", repr(str(ROOT))).replace("NATIVE", repr(str(native)))
+'''.replace("__ADDON_PATH__", repr(str(Path(__file__).resolve().parents[1] / "addon"))).replace("__SHEETMETAL_PATH__", repr(str(SHEETMETAL))).replace("NATIVE", repr(str(native)))
         proc = subprocess.run([str(PYTHON), "-I", "-c", script], capture_output=True,
                               text=True, timeout=120, env=os.environ.copy())
         self.assertEqual(proc.returncode, 0, msg=proc.stdout + "\n" + proc.stderr)

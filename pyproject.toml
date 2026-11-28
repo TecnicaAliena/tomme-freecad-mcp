@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "tomme-freecad-mcp"
-version = "0.3.1"
+version = "0.3.2"
 description = "Local MCP host for a dedicated FreeCAD 1.1.4 instance"
 requires-python = ">=3.12,<3.13"
 license = { text = "MIT" }

@@ -60,7 +60,7 @@ class NativeCantileverTests(unittest.TestCase):
         native = directory / "cantilever.FCStd"
         script = r'''
 import glob, json, os, sys, zipfile, shutil
-sys.path.insert(0, os.path.join(ROOT, "freecad-mcp", "addon"))
+sys.path.insert(0, __ADDON_PATH__)
 import FreeCAD as App
 from tomme_freecad_bridge.engineering_ops import create_static_analysis, generate_mesh, solve_static, inspect_static_results
 save_events=[]
@@ -167,7 +167,7 @@ print("FINAL_RESULT",json.dumps({"meshes":results,"fine_mesh_relative_change":re
                                 "save_events":save_events}))
 '''
         script_path = directory / "run.py"
-        script_path.write_text(script.replace("ROOT", repr(str(ROOT.parent))).replace(
+        script_path.write_text(script.replace("__ADDON_PATH__", repr(str(Path(__file__).resolve().parents[1] / "addon"))).replace(
             "NATIVE", repr(str(native))).replace("WORK", repr(str(directory))))
         env = os.environ.copy()
         process = subprocess.run([str(FREECAD_PYTHON), "-I", str(script_path)], cwd=directory,

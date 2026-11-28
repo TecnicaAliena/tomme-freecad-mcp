@@ -5,7 +5,6 @@ from pathlib import Path
 import subprocess
 import unittest
 
-ROOT = Path(__file__).resolve().parents[2]
 NATIVE = Path.home() / 'AppData/Local/Programs/FreeCAD 1.1/bin/python.exe'
 
 
@@ -14,7 +13,7 @@ class NativeMotionTests(unittest.TestCase):
     def test_colliding_sweep_solver_and_restoration(self):
         script = r'''
 import sys,json
-sys.path.insert(0, ROOT+'/freecad-mcp/addon')
+sys.path.insert(0, __ADDON_PATH__)
 import FreeCAD as A
 from freecad_ai_bridge import assembly_ops as ops
 from tomme_freecad_bridge.motion_ops import check_joint_sweep
@@ -47,7 +46,7 @@ for bad in ({'samples':1},{'expected_contact_pairs':[['MovingLink','Missing']]},
 assert d.getObject('MovingLink').Placement.isSame(original,1e-8)
 print(json.dumps({'passed':True,'detected_sample':colliding[0]['sample'],'state_restored':result['state_restored']}))
 A.closeDocument(d.Name)
-'''.replace('ROOT', repr(str(ROOT)))
+'''.replace("__ADDON_PATH__", repr(str(Path(__file__).resolve().parents[1] / "addon")))
         proc = subprocess.run([str(NATIVE), '-I', '-c', script], capture_output=True, text=True, timeout=180)
         self.assertEqual(proc.returncode, 0, proc.stdout + '\n' + proc.stderr)
         self.assertIn('"passed": true', proc.stdout)

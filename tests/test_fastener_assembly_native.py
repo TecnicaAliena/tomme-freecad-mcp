@@ -11,11 +11,14 @@ FASTENERS = Path(os.environ.get("TOMME_FASTENERS_PATH", ROOT / "third_party/Free
 
 
 class FastenerAssemblyTests(unittest.TestCase):
-    @unittest.skipUnless(PYTHON.is_file(), "isolated FreeCAD Python is unavailable")
+    @unittest.skipUnless(PYTHON.is_file() and (FASTENERS / "FastenersCmd.py").is_file(),
+                         "Isolated FreeCAD Python or Fasteners Workbench is unavailable")
     def test_world_space_joint_measurement_and_rejection_after_reopen(self):
+        native = ROOT / "outputs" / "fasteners-assembly-roundtrip.FCStd"
+        native.parent.mkdir(parents=True, exist_ok=True)
         script = r'''
 import os,sys,json
-sys.path.insert(0,os.path.join(__ROOT__,"freecad-mcp","addon"))
+sys.path.insert(0, __ADDON_PATH__)
 os.environ["TOMME_FASTENERS_PATH"] = __FASTENERS__
 sys.path.insert(0,__FASTENERS__)
 import FreeCAD as App, Part
@@ -117,7 +120,8 @@ state=inspect_controller(d.Name,controller_name)
 assert state["status"]=="invalid" and "coaxial" in state["last_error"], state
 print(json.dumps({"valid_pack":r["pack_thickness_mm"],"link_rejected":True}))
 App.closeDocument(d.Name)
-'''.replace("__ROOT__", repr(str(ROOT))).replace("__FASTENERS__", repr(str(FASTENERS))).replace("__NATIVE__", repr(str(ROOT / "outputs" / "fasteners-assembly-roundtrip.FCStd")))
+'''.replace("__ADDON_PATH__", repr(str(Path(__file__).resolve().parents[1] / "addon"))).replace(
+            "__FASTENERS__", repr(str(FASTENERS))).replace("__NATIVE__", repr(str(native)))
         proc = subprocess.run([str(PYTHON), "-I", "-c", script], capture_output=True,
                               text=True, timeout=300, env=os.environ.copy())
         self.assertEqual(proc.returncode, 0, proc.stdout + "\n" + proc.stderr)

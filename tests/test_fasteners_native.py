@@ -21,7 +21,7 @@ class NativeFastenersTests(unittest.TestCase):
         native = OUT / "fasteners-bridge-roundtrip.FCStd"
         script = r'''
 import json, os, sys
-sys.path.insert(0, os.path.join(__ROOT__, "freecad-mcp", "addon"))
+sys.path.insert(0, __ADDON_PATH__)
 os.environ["TOMME_FASTENERS_PATH"] = __FASTENERS__
 sys.path.insert(0, __FASTENERS__)
 import FreeCAD as App, Part
@@ -124,7 +124,7 @@ assert all(len(o.Shape.Solids)==1 for o in (blind_screw,stack_screw,stack_washer
 print(json.dumps({"capabilities":cap,"catalog_count":cat["count"],"mount":result,"stack":stack_result,
                   "edit_changed_volume_mm3":abs(v1-v0),"passed":True}))
 App.closeDocument(doc.Name)
-'''.replace("__ROOT__", repr(str(ROOT))).replace("__FASTENERS__", repr(str(FASTENERS))).replace("__NATIVE__", repr(str(native)))
+'''.replace("__ADDON_PATH__", repr(str(Path(__file__).resolve().parents[1] / "addon"))).replace("__FASTENERS__", repr(str(FASTENERS))).replace("__NATIVE__", repr(str(native)))
         env = os.environ.copy()
         proc = subprocess.run([str(PYTHON), "-I", "-c", script], capture_output=True,
                               text=True, timeout=180, env=env)

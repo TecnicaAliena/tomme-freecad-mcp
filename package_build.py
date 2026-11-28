@@ -6,12 +6,12 @@ from zipfile import ZIP_DEFLATED, ZipFile
 
 ROOT = Path(__file__).resolve().parent
 EXCLUDED = {".venv", ".git", ".opencode", "node_modules", "__pycache__", ".pytest_cache", ".ruff_cache", "dist", "build", "output", "outputs", "profile"}
-ROOT_FILES = {'.gitignore', 'AGENTS.md', 'LICENSE', 'README.md', 'DEMO-OPENCODE.md', 'AGGIORNAMENTO-OPENCODE.md',
-              'VALIDAZIONE-20261029.md', 'FASTENERS-ASSEMBLY.md', 'TRANSMISSIONS.md', 'ENGINEERING.md', 'LIBRARY-MOTION.md', 'VALIDAZIONE.md', 'VALIDAZIONE-20261028.md', 'FASTENERS.md', 'HARNESS.md', 'MACCHINE-AUTOMATICHE.md', 'RONDELLE-SICUREZZA.md', 'configure_addons.py',
+ROOT_FILES = {'.gitignore', 'AGENTS.md', 'LICENSE', 'README.md', 'DEMO-OPENCODE.md', 'UPGRADE-OPENCODE.md',
+              'VALIDATION-20261029.md', 'FASTENERS-ASSEMBLY.md', 'TRANSMISSIONS.md', 'ENGINEERING.md', 'LIBRARY-MOTION.md', 'VALIDATION.md', 'VALIDATION-20261028.md', 'FASTENERS.md', 'HARNESS.md', 'MACHINE-DESIGN.md', 'LOCKING-WASHERS.md', 'configure_addons.py',
               'Bootstrap-FreeCAD.FCMacro', 'Detect-SheetMetal.ps1',
               'Setup.ps1', 'Start-FreeCAD.ps1', 'Start-OpenCode.ps1', 'Start-OpenCode.cmd',
               'Setup.cmd', 'install.py', 'Start-FreeCAD.cmd', 'launch_freecad.py',
-              'opencode.example.json', 'package_build.py', 'pyproject.toml', 'TOOL-CATALOG.md', 'CONFRONTO-MCP-FREECAD.md'}
+              'opencode.example.json', 'package_build.py', 'pyproject.toml', 'TOOL-CATALOG.md', 'FREECAD-MCP-COMPARISON.md'}
 SOURCE_DIRS = ('src','addon','Mod','tests','upstream')
 
 def files():

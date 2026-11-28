@@ -1,21 +1,22 @@
-# Montaggi con Fasteners Workbench
+# Assemblies with the Fasteners Workbench
 
-Il backend è l'addon esterno Fasteners 0.5.67, commit e provenienza in
-`upstream/optional-addons-20261028.json`. Non è incluso nello ZIP. Configurarlo
-con `configure_addons.py` come descritto in MACCHINE-AUTOMATICHE.md.
+The backend is the external Fasteners 0.5.67 addon. Its commit and provenance
+are recorded in `upstream/optional-addons-20261028.json`. It is not included in
+the ZIP. Configure it with `configure_addons.py` as described in
+MACHINE-DESIGN.md.
 
-## Comandi MCP
+## MCP commands
 
-1. `fasteners_capabilities`: disponibilità effettiva, tipi e opzioni speciali.
-2. `fasteners_catalog(family, type_name)`: standard, diametri e lunghezze
-   disponibili, esempi di specifica. I filtri sono facoltativi; evitare di
-   scaricare tutto il catalogo quando si vuole ispezionare un solo standard.
-3. `fasteners_mount_stack`: vite, rondella, rondella e dado come oggetti
-   Fasteners nativi distinti, collegati al bordo di riferimento del pezzo.
-4. `fasteners_mount_threaded_hole`: vite e rondella in un foro dichiarato
-   filettato, con diametro/passo espliciti e controllo del fondo.
+1. `fasteners_capabilities`: actual availability, types, and special options.
+2. `fasteners_catalog(family, type_name)`: available standards, diameters, and
+   lengths, with specification examples. Filters are optional. Avoid
+   downloading the entire catalog when inspecting a single standard.
+3. `fasteners_mount_stack`: screw, washer, washer, and nut as distinct native
+   Fasteners objects linked to the part's reference edge.
+4. `fasteners_mount_threaded_hole`: screw and washer in a hole declared to be
+   threaded, with explicit diameter/pitch and a bottom-clearance check.
 
-Esempio di specifica di uno stack di test, non scelta aziendale obbligatoria:
+Example test stack specification. This is not a mandatory company selection:
 
 ```json
 {
@@ -30,43 +31,46 @@ Esempio di specifica di uno stack di test, non scelta aziendale obbligatoria:
 }
 ```
 
-`EdgeN` deve essere sostituito da un bordo circolare effettivamente interrogato
-con `list_subelements`; non è un identificatore valido nell'esempio. Passare
-anche `doc_name`, `body_name` e `hole_feature_name` esatti. La feature deve
-appartenere al Body indicato e rappresentare la geometria corrente supportata.
-Il diametro del foro viene misurato e distinto dal nominale della vite.
+Replace `EdgeN` with a circular edge actually queried using
+`list_subelements`. It is not a valid identifier in the example. Also pass the
+exact `doc_name`, `body_name`, and `hole_feature_name`. The feature must belong
+to the specified Body and represent supported current geometry. The hole
+diameter is measured and distinguished from the screw's nominal diameter.
 
-Per il foro filettato usare `thread_designation` e `thread_pitch_mm` espliciti,
-oltre a vite, rondella, diametro e lunghezza. Il caso nativo verificato è un
-foro cieco a fondo piano con foro liscio di nocciolo. Il modello della vite
-ha filetto semplificato: la compenetrazione nel diametro di nocciolo resta
-`unresolved_thread_geometry_disabled`, non viene dichiarata assenza di
-interferenza né correttezza di accoppiamento delle eliche.
+For a threaded hole, provide explicit `thread_designation` and
+`thread_pitch_mm` in addition to the screw, washer, diameter, and length. The
+verified native case is a blind, flat-bottomed hole with a smooth minor-diameter
+bore. The screw model has simplified threads. Penetration into the minor
+diameter remains `unresolved_thread_geometry_disabled`; the result does not
+claim absence of interference or correct helical engagement.
 
-## Controlli e limiti
+## Checks and limitations
 
-- Gli offset ordinari derivano da profondità del foro e spessori misurati
-  delle rondelle e del dado creati dall'addon. Non si richiedono all'LLM
-  coordinate inventate per ciascun pezzo dello stack.
-- Verificare lunghezza disponibile, contatti e attraversamento reale dello
-  stelo nel foro. Il comando rifiuta specifiche incoerenti/non supportate,
-  viti troppo corte e transazioni già aperte; rollback e undo/redo sono testati.
-- Il primo montaggio supporta un singolo Body e un foro cilindrico misurabile.
-  La ricostruzione automatica del pacco composto da più parti/App::Link in
-  assieme, sedi coniche e stack arbitrari non è ancora implementata.
-- Il link Fasteners al bordo è vivo; gli offset di stack sono calcolati al
-  montaggio. Dopo modifiche dello spessore, del tipo o della lunghezza occorre
-  rivalutare il montaggio: non esiste ancora un controller che ricostruisca
-  automaticamente l'intero pacco. I riferimenti EdgeN possono cambiare con
-  modifiche topologiche e vanno riselezionati/verificati.
-- DIN985 è verificato nel test come dado autobloccante reale. Per altre
-  varianti interrogare il catalogo e validare il caso. Rondelle piane con
-  factory `makeWasher` sono supportate; le sferiche richiedono un algoritmo
-  di appoggio diverso e vengono rifiutate, non appiattite.
-- DIN6797/6798 e DIN127 mancano nel catalogo di questo checkout. Non sono alias
-  di ISO7089. Le opzioni commerciali e la distinzione fra dentellate e sistemi
-  a cuneo sono documentate in RONDELLE-SICUREZZA.md; la loro integrazione resta
-  da realizzare con geometrie e dati del produttore verificati.
-- `machine_check_geometry` esegue separatamente validità e BOPCheck sul
-  componente. Questi esiti non attestano precarico, resistenza o sicurezza
-  antisvitamento del collegamento.
+- Standard offsets are derived from hole depth and the measured thicknesses of
+  the washers and nut created by the addon. The LLM is not asked to invent
+  coordinates for each stack component.
+- Check available length, contacts, and actual passage of the shank through the
+  hole. The command rejects inconsistent or unsupported specifications,
+  screws that are too short, and transactions that are already open. Rollback
+  and undo/redo are tested.
+- The first mounting workflow supports one Body and one measurable cylindrical
+  hole. Automatic reconstruction of a compound stack from multiple parts or
+  `App::Link` objects in an assembly, conical seats, and arbitrary stacks is
+  not yet implemented.
+- The Fasteners link to the edge is live. Stack offsets are calculated at
+  mounting time. After changing thickness, type, or length, reassess the
+  mounting. There is no controller yet to rebuild the entire stack
+  automatically. EdgeN references can change after topological edits and must
+  be selected and checked again.
+- DIN985 is verified in the test as a real self-locking nut. For other variants,
+  query the catalog and validate the case. Flat washers using the
+  `makeWasher` factory are supported. Spherical washers require a different
+  seating algorithm and are rejected rather than flattened.
+- DIN6797/6798 and DIN127 are missing from this checkout's catalog. They are
+  not aliases for ISO7089. Commercial options and the distinction between
+  toothed washers and wedge-locking systems are documented in
+  LOCKING-WASHERS.md. Integration remains to be implemented using verified
+  geometry and manufacturer data.
+- `machine_check_geometry` separately runs validity and BOPCheck on the
+  component. These results do not attest to preload, strength, or loosening
+  resistance of the connection.

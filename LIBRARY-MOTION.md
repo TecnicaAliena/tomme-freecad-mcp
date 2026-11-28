@@ -1,77 +1,75 @@
-# Libreria, distinta e verifiche di movimento
+# Library, bill of materials, and motion checks
 
-## Libreria commerciale persistente
+## Persistent commercial library
 
-`library_register_step` acquisisce un file STEP identificato da produttore,
-codice, configurazione, ID interno e revisione. Conserva una copia originale,
-hash SHA-256, metadati tecnici con origine dichiarata e un documento FreeCAD
-con struttura importata. Esegue validità/BOP, salvataggio e riapertura prima
-di accettare una revisione per il riuso geometrico. Se un solido/compound
-fallisce i gate, viene comunque archiviato con stato `archived_geometry_needs_review`
-e `accepted=false`; il normale inserimento in assieme lo rifiuta. In particolare
-un assieme commerciale con interferenze/contatti tra solidi può richiedere
-revisione: un BOP fallito sul compound non viene trasformato in un esito passato
-perché i solidi singoli sono validi. Non ricostruisce la storia del componente
-commerciale: il solido importato è intenzionale per questa applicazione.
+`library_register_step` ingests a STEP file identified by manufacturer, part
+number, configuration, internal ID, and revision. It keeps an original copy,
+SHA-256 hash, technical metadata with declared provenance, and a FreeCAD
+document with the imported structure. Before accepting a revision for
+geometric reuse, it checks validity/BOP, saves, and reopens the document. If a
+solid or compound fails the gates, it is still archived with status
+`archived_geometry_needs_review` and `accepted=false`. Normal assembly
+insertion rejects it. In particular, a commercial assembly with interference
+or contact between solids may need review. A failed BOP check on the compound
+is not turned into a pass just because its individual solids are valid. The
+workflow does not reconstruct the commercial component's design history. The
+imported solid is intentional for this application.
 
-Ogni revisione contiene `originali/source.step` (oppure `.stp`), `model.FCStd`
-e `component.json`. Una revisione già presente non viene sovrascritta.
-`library_search` ricerca i metadati locali, `library_inspect` controlla gli
-hash. Le specifiche assenti dal catalogo non vengono ricavate dalla sola
-forma: ogni dato fornito deve avere `value`, `unit`, `origin`; i dati dichiarati
-del produttore richiedono anche `source`. Le misure dell'importazione sono
-conservate separatamente. Le unità originali dell'header STEP non sono ancora
-interpretate esplicitamente; le misure restituite sono quelle normalizzate
-in millimetri da FreeCAD.
+Each revision contains `originali/source.step` (or `.stp`), `model.FCStd`, and
+`component.json`. An existing revision is never overwritten. `library_search`
+searches local metadata, and `library_inspect` checks hashes. Specifications
+missing from the catalog are not inferred from shape alone. Each supplied data
+item must have `value`, `unit`, and `origin`; manufacturer-declared data must
+also include `source`. Measurements from the import are kept separately. STEP
+header units are not yet interpreted explicitly. Measurements returned by
+FreeCAD are normalized to millimeters.
 
-`library_insert_component` usa App::Link dalla revisione esatta. Il documento
-destinatario va prima salvato: FreeCAD richiede un proprietario persistente
-per i link esterni. Gli hash dei file e la geometria/metadati del master
-aperto vengono controllati prima dell'inserimento. Una modifica in memoria
-al master non viene accettata come se appartenesse alla revisione originale.
+`library_insert_component` uses an App::Link to the exact revision. Save the
+destination document first: FreeCAD requires a persistent owner for external
+links. File hashes and the open master's geometry/metadata are checked before
+insertion. An in-memory change to the master is not accepted as though it
+belonged to the original revision.
 
-La libreria non scarica ancora autonomamente dai configuratori dei fornitori,
-non deduce codici ordinabili e non dispone ancora di anteprime o di un
-gestore di allegati/datasheet: le fonti possono essere registrate nei dati.
-L'acquisizione via web resta un passaggio distinto. Per spostare il progetto
-occorre conservare anche le dipendenze FCStd della libreria; non è ancora
-implementato un esportatore automatico di bundle che riscriva tutti i link.
+The library does not yet download files automatically from supplier
+configurators, infer orderable part numbers, provide previews, or manage
+attachments/datasheets. Sources can be recorded in the data. Web acquisition
+remains a separate step. To move the project, also preserve the library's
+FCStd dependencies. An automatic bundle exporter that rewrites all links has
+not yet been implemented.
 
-## Distinta unificata per occorrenze
+## Unified occurrence-based bill of materials
 
-`machine_bom(doc_name, root_name, output_path=None)` percorre il sottoassieme
-selezionato. Conta ogni occorrenza dei Link, non le feature storiche del Body.
-Un componente commerciale marcato `MachineBOMAtomic` è una voce anche se il
-suo STEP contiene più solidi. I componenti acquistati sono raggruppati per
-ID/revisione/configurazione; i Fasteners per standard, nominale, lunghezza e
-attributi materiali/finitura/classe quando presenti. Gli altri particolari
-sono identificati dal documento e oggetto sorgente; classificazioni mancanti
-restano esplicite. I dati mancanti non vengono sostituiti con quelli di un
-fornitore preferito.
+`machine_bom(doc_name, root_name, output_path=None)` traverses the selected
+subassembly. It counts each Link occurrence, not historical Body features. A
+commercial component marked `MachineBOMAtomic` is one item even if its STEP
+contains multiple solids. Purchased components are grouped by
+ID/revision/configuration. Fasteners are grouped by standard, nominal size,
+length, and material/finish/class attributes when present. Other parts are
+identified by their source document and object. Missing classifications remain
+explicit. Missing data is not replaced with data from a preferred supplier.
 
-Un Link irrisolto o un componente fisico privo di geometria viene riportato
-come `unresolved`; blocca l'esportazione CSV di una distinta completa.
-La distinta non equivale a un ordine di acquisto verificato né a una distinta
-di saldatura/taglio. I documenti sorgente degli oggetti interni non salvati
-hanno un'identità provvisoria da stabilizzare prima della consegna.
+An unresolved Link or a physical component without geometry is reported as
+`unresolved` and blocks CSV export of a complete BOM. The BOM is not equivalent
+to a verified purchase order or welding/cutting list. Unsaved internal source
+objects have provisional identities that must be stabilized before delivery.
 
-## Collisioni lungo un movimento
+## Collisions along a movement
 
-`assembly_check_joint_sweep` varia Offset1 di un giunto nativo, risolve
-l'assieme a ciascun campione e misura distanze/intersezioni dei componenti
-in coordinate globali, inclusi assiemi annidati e ruotati. Campiona entrambi
-gli estremi e restituisce tutti i casi intermedi, passo di traslazione e
-passi angolari. Le coppie dichiarate attese restano nel rapporto anche quando
-non vengono classificate come interferenze inattese.
+`assembly_check_joint_sweep` varies a native joint's Offset1, solves the
+assembly at each sample, and measures distances/intersections between
+components in global coordinates, including nested and rotated assemblies. It
+samples both endpoints and returns all intermediate cases, translation step,
+and angular steps. Declared expected pairs remain in the report even when they
+are not classified as unexpected interference.
 
-Il controllo ripristina giunto e posizioni dei componenti e confronta gli
-hash BRep delle geometrie sorgente. Un errore di solver o di ripristino
-invalida il risultato. Le interpolazioni di posizione e angoli Euler sono
-esplicite; non si tratta di integrazione dinamica di motori/attuatori e non
-certifica assenza di collisioni tra i campioni. L'offset del riferimento
-del giunto è il parametro pilotato; non va confuso con la corsa di un motore
-cinematico o con la simulazione fisica di un grado di libertà libero.
+The check restores the joint and component positions, then compares BRep
+hashes of the source geometries. A solver or restoration error invalidates the
+result. Position and Euler-angle interpolation are explicit. This is not
+dynamic integration of motors or actuators, and it does not certify the absence
+of collisions between samples. The joint reference offset is the driven
+parameter. It must not be confused with the travel of a kinematic motor or
+physical simulation of a free degree of freedom.
 
-Il test nativo usa un assieme ruotato/traslato: gli estremi del percorso sono
-liberi, mentre il campione centrale interseca l'ostacolo per 8 mm³. Verifica
-anche una corsa libera, rifiuti e ripristino dello stato.
+The native test uses a rotated and translated assembly. The path endpoints are
+clear, while the middle sample intersects the obstacle by 8 mm³. The test also
+checks a clear movement, rejections, and state restoration.

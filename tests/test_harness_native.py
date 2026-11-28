@@ -7,19 +7,20 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[2]
 PYTHON = Path.home() / "AppData/Local/Programs/FreeCAD 1.1/bin/python.exe"
+CABLES = Path(os.environ.get("TOMME_CABLES_PATH", ROOT / "third_party/Cables"))
 OUT = ROOT / "outputs/freecad-mcp-harness"
 
 
 class NativeHarnessTests(unittest.TestCase):
-    @unittest.skipUnless(PYTHON.is_file() and (ROOT / "third_party/Cables/freecad/cables").is_dir(),
+    @unittest.skipUnless(PYTHON.is_file() and (CABLES / "freecad/cables").is_dir(),
                          "FreeCAD Python or Cables workbench checkout is unavailable")
     def test_parametric_roundtrip_edit_and_rejections(self):
         OUT.mkdir(parents=True, exist_ok=True)
         native = OUT / "harness-roundtrip.FCStd"
         script = r'''
 import json, os, sys
-sys.path.insert(0, os.path.join(ROOT, "freecad-mcp", "addon"))
-os.environ["TOMME_CABLES_PATH"] = os.path.join(ROOT, "third_party", "Cables")
+sys.path.insert(0, __ADDON_PATH__)
+os.environ["TOMME_CABLES_PATH"] = __CABLES_PATH__
 import FreeCAD as App
 from tomme_freecad_bridge.harness_ops import capabilities, create_path, create_cable, create_connector, create_terminal, inspect, bom, attach_path_end
 capabilities()
@@ -91,9 +92,9 @@ print(json.dumps({"capabilities":capabilities(),"path":path,"cable":cable,"strip
                   "connection":conn,"roundtrip":again,"edit_diameter_mm":edited["diameter_mm"],
                   "passed":True}))
 App.closeDocument(doc.Name)
-'''.replace("ROOT", repr(str(ROOT))).replace("NATIVE", repr(str(native)))
+'''.replace("__ADDON_PATH__", repr(str(Path(__file__).resolve().parents[1] / "addon"))).replace("__CABLES_PATH__", repr(str(CABLES))).replace("NATIVE", repr(str(native)))
         env = os.environ.copy()
-        env["TOMME_CABLES_PATH"] = str(ROOT / "third_party" / "Cables")
+        env["TOMME_CABLES_PATH"] = str(CABLES)
         proc = subprocess.run([str(PYTHON), "-I", "-c", script], capture_output=True,
                               text=True, timeout=180, env=env)
         self.assertEqual(proc.returncode, 0, msg=proc.stdout + "\n" + proc.stderr)

@@ -17,7 +17,7 @@ class NativeTransmissionTests(unittest.TestCase):
         native = OUT / "transmission-roundtrip.FCStd"
         script = r'''
 import json, os, sys
-sys.path.insert(0, os.path.join(__ROOT__, "freecad-mcp", "addon"))
+sys.path.insert(0, __ADDON_PATH__)
 import FreeCAD as App
 from tomme_freecad_bridge.transmission_ops import create_shaft, create_pulley, create_sprocket_envelope, create_transmission_envelope, create_open_belt
 doc=App.newDocument("TransmissionNative")
@@ -79,7 +79,7 @@ assert doc.getObject(env["object"]).Shape.isValid()
 assert abs(reopened.SectionWidth.Value-reopened_width-1)<1e-7
 print(json.dumps({"passed":True,"shaft":shaft,"pulley":pulley,"sprocket":sprocket,"envelope":env}))
 App.closeDocument(doc.Name)
-'''.replace("__ROOT__", repr(str(ROOT))).replace("__NATIVE__", repr(str(native)))
+'''.replace("__ADDON_PATH__", repr(str(Path(__file__).resolve().parents[1] / "addon"))).replace("__NATIVE__", repr(str(native)))
         proc = subprocess.run([str(PYTHON), "-I", "-c", script], capture_output=True,
                               text=True, timeout=180, env=os.environ.copy())
         self.assertEqual(proc.returncode, 0, msg=proc.stdout + "\n" + proc.stderr)

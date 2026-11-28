@@ -6,7 +6,6 @@ import subprocess
 import tempfile
 import unittest
 
-ROOT = Path(__file__).resolve().parents[2]
 NATIVE = Path.home() / 'AppData/Local/Programs/FreeCAD 1.1/bin/python.exe'
 
 
@@ -16,7 +15,7 @@ class NativeLibraryTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp:
             script = r'''
 import sys, pathlib, hashlib, json
-sys.path.insert(0, str(ROOT/'freecad-mcp/addon'))
+sys.path.insert(0, __ADDON_PATH__)
 import FreeCAD as A, Part
 from tomme_freecad_bridge.library_ops import register_step, inspect_component, search, insert_component, bom
 work=pathlib.Path(WORK)
@@ -90,9 +89,7 @@ except ValueError: pass
 else: raise AssertionError('BOP-failed archived geometry reused as accepted component')
 for name in list(A.listDocuments()): A.closeDocument(name)
 print(json.dumps({'passed':True,'quantity':report['total_quantity'],'source_unchanged':True}))
-'''.replace('ROOT', repr(ROOT)).replace('WORK', repr(temp))
-            # repr(Path) is not portable code without a pathlib import alias.
-            script = script.replace(repr(ROOT), 'pathlib.Path(' + repr(str(ROOT)) + ')')
+'''.replace("__ADDON_PATH__", repr(str(Path(__file__).resolve().parents[1] / "addon"))).replace('WORK', repr(temp))
             proc = subprocess.run([str(NATIVE), '-I', '-c', script], capture_output=True, text=True, timeout=180)
             self.assertEqual(proc.returncode, 0, proc.stdout + '\n' + proc.stderr)
             self.assertIn('"passed": true', proc.stdout)
